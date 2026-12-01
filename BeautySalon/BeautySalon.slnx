@@ -9,6 +9,7 @@
     <Project Path="src/BeautySalon.ServiceDefaults/BeautySalon.ServiceDefaults.csproj" />
     <Project Path="src/BeautySalon.Api/BeautySalon.Api.csproj" />
     <Project Path="src/BeautySalon.AppHost/BeautySalon.AppHost.csproj" />
+    <Project Path="src/BeautySalon.Generator/BeautySalon.Generator.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BeautySalon.Tests/BeautySalon.Tests.csproj" />
