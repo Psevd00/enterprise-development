@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using BeautySalon.Api.ExceptionHandlers;
+using BeautySalon.Api.Messaging;
 using BeautySalon.Application;
 using BeautySalon.Infrastructure.InMemory;
 using BeautySalon.Infrastructure.PostgreSQL;
@@ -27,6 +28,21 @@ switch (provider)
 }
 
 builder.Services.AddApplication();
+
+if (builder.Configuration.GetValue("Kafka:Enabled", false))
+{
+    builder.Services.AddOptions<KafkaConsumerOptions>()
+        .BindConfiguration("Kafka")
+        .PostConfigure(options =>
+            options.BootstrapServers = builder.Configuration.GetConnectionString("kafka") ?? string.Empty)
+        .Validate(options => !string.IsNullOrWhiteSpace(options.BootstrapServers),
+            "Строка подключения к Kafka не задана.")
+        .Validate(options => !string.IsNullOrWhiteSpace(options.Topic)
+            && !string.IsNullOrWhiteSpace(options.GroupId) && options.RetryDelaySeconds > 0,
+            "Проверьте топик, группу и интервал повторного подключения Kafka.")
+        .ValidateOnStart();
+    builder.Services.AddHostedService<AppointmentConsumer>();
+}
 
 builder.Services.AddExceptionHandler<ApplicationExceptionHandler>();
 builder.Services.AddProblemDetails();
