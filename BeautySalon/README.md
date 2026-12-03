@@ -1,14 +1,14 @@
-# Лабораторная работа 3. «ORM» — салон красоты
+# Лабораторная работа 4. «Инфраструктура» — салон красоты
 
 **ФИО:** _Астафьев Вадим Алексеевич_  
 **Группа:** _6411_  
-**Вариант:** _2 — салон красоты, PostgreSQL_
+**Вариант:** _2 — салон красоты, PostgreSQL, Kafka_
 
-REST API на ASP.NET Core (.NET 10) для управления клиентами, мастерами, услугами и записями на приём, плюс аналитические запросы из первой лабораторной. Хранение данных — **PostgreSQL** через Entity Framework Core: схема и начальное заполнение создаются миграциями. Система запускается через оркестратор **.NET Aspire**, который поднимает сервер и базу данных.
+REST API на ASP.NET Core (.NET 10) для управления клиентами, мастерами, услугами и записями на приём, плюс аналитические запросы из первой лабораторной. Хранение данных — **PostgreSQL** через Entity Framework Core: схема и начальное заполнение создаются миграциями. Отдельный сервис на **Bogus** генерирует записи и публикует их в **Kafka**, после чего API валидирует и сохраняет их в базу. Система запускается через оркестратор **.NET Aspire**.
 
 ## Запуск
 
-Требуется .NET SDK 10 и Docker (контейнер PostgreSQL запускает Aspire). Из корня репозитория:
+Требуется .NET SDK 10 и Docker (контейнеры PostgreSQL и Kafka запускает Aspire). Из корня репозитория:
 
 ```sh
 cd BeautySalon
@@ -16,7 +16,7 @@ dotnet restore BeautySalon.slnx
 dotnet run --project src/BeautySalon.AppHost
 ```
 
-AppHost поднимает контейнер PostgreSQL с постоянным томом, применяет к базе миграции (схема + сид) и сервис `beautysalon-api`. Документация API открывается через Scalar: `http://localhost:5000/scalar`, описание OpenAPI — `/openapi/v1.json` (только в среде `Development`).
+AppHost поднимает PostgreSQL и Kafka с постоянными томами, Kafka UI, сервис `beautysalon-api` и генератор `beautysalon-generator`. API применяет миграции (схема + сид), подписывается на топик `beautysalon.appointments` и сохраняет полученные записи. Документация API открывается через Scalar: `http://localhost:5000/scalar`, описание OpenAPI — `/openapi/v1.json` (только в среде `Development`).
 
 ![Scalar](docs/api.png)
 
@@ -31,14 +31,16 @@ BeautySalon/BeautySalon.slnx
 │   ├── BeautySalon.Application/              сервисы, мапперы Domain ↔ DTO, исключения, аналитика
 │   ├── BeautySalon.Infrastructure.InMemory/  репозитории поверх коллекций в памяти
 │   ├── BeautySalon.Infrastructure.PostgreSQL/ DbContext, миграции (схема + сид), репозитории EF Core
-│   ├── BeautySalon.Api/                      контроллеры, обработчик исключений, Scalar
+│   ├── BeautySalon.Api/                      контроллеры, Kafka-консьюмер, обработчик исключений, Scalar
+│   ├── BeautySalon.Generator/                отдельный Bogus-генератор и Kafka-продюсер
 │   ├── BeautySalon.ServiceDefaults/          телеметрия и проверка готовности для Aspire
-│   └── BeautySalon.AppHost/                  Aspire — запуск сервера и PostgreSQL
+│   └── BeautySalon.AppHost/                  Aspire — запуск API, генератора, PostgreSQL и Kafka
 └── tests/
-    └── BeautySalon.Tests/                    unit-тесты сервисов и аналитики
+    ├── BeautySalon.Tests/                    unit-тесты сервисов, аналитики и генератора
+    └── BeautySalon.IntegrationTests/         сквозной тест Kafka → API → PostgreSQL
 ```
 
-Зависимости направлены внутрь: Shared не знает ни о ком; Domain и Contracts знают только о Shared; Application знает о Domain и Contracts; Infrastructure.InMemory и Infrastructure.PostgreSQL — о Domain; Api — о Contracts, Application и Infrastructure (только для регистрации в DI); AppHost — об Api. Контроллеры тонкие: принимают и возвращают DTO и вызывают сервисы. Сервисы бросают исключения (`NotFoundException`, `ReferenceNotFoundException`), которые в одном месте (`ApplicationExceptionHandler`) превращаются в ответы 404 и 400; неизвестные ошибки дают стандартный ответ 500 без текста исключения.
+Зависимости направлены внутрь: Shared не знает ни о ком; Domain и Contracts знают только о Shared; Application знает о Domain и Contracts; Infrastructure.InMemory и Infrastructure.PostgreSQL — о Domain; Api — о Contracts, Application и Infrastructure (только для регистрации в DI); Generator ссылается только на Contracts и общий ServiceDefaults, но не на Domain, Application или реализации хранения; AppHost оркестрирует запуск. Контроллеры тонкие: принимают и возвращают DTO и вызывают сервисы. Сервисы бросают исключения (`NotFoundException`, `ReferenceNotFoundException`), которые в одном месте (`ApplicationExceptionHandler`) превращаются в ответы 404 и 400; неизвестные ошибки дают стандартный ответ 500 без текста исключения.
 
 Хранилище выбирается конфигурацией `Storage:Provider` (`PostgreSQL` по умолчанию, `InMemory` — прежнее поведение лабораторной 2):
 
@@ -47,6 +49,14 @@ var provider = builder.Configuration["Storage:Provider"] ?? "PostgreSQL";
 ```
 
 При старте с PostgreSQL применяются неприменённые миграции (`Database.MigrateAsync()`), поэтому схема и начальные данные появляются автоматически.
+
+### Генерация и Kafka
+
+Генератор по умолчанию отправляет 20 записей с интервалом 5 секунд. Он выбирает клиентов, мастеров и услуги из начальных идентификаторов 1–10, назначает приёмы на следующие 31 день с шагом 30 минут и не создаёт накладок в расписании одного мастера. Настройки секции `Generator`: `Count`, `IntervalSeconds`, `RetryDelaySeconds`, `MessageTimeoutSeconds`, `Seed`, `ClientIds`, `MasterIds`, `ServiceIds` и `Topic`.
+
+Продюсер включает идемпотентность Kafka и повторяет отправку после временных ошибок брокера. Консьюмер API повторяет подключение, проверяет JSON и DataAnnotations DTO, затем вызывает тот же `IAppointmentService`, что и REST API. Offset подтверждается после сохранения; повреждённые сообщения и записи с несуществующими связями пропускаются с записью в лог, а временные ошибки обработки вызывают повторное чтение.
+
+Для Aspire доступны параметры `StartGenerator=false` (не запускать генератор), `UseKafkaUI=false` (не запускать панель Kafka) и `UseVolumes=false` (не создавать постоянные тома). Обычный запуск API без Aspire по-прежнему не требует Kafka: консьюмер включается параметром `Kafka:Enabled=true` и строкой подключения `ConnectionStrings:kafka`.
 
 ### Модель базы данных
 
@@ -92,4 +102,8 @@ CRUD для `/clients`, `/masters`, `/services`, `/appointments`:
 
 ## Тесты
 
-Тесты запускаются в GitHub Actions при каждом push и pull request (`.github/workflows/tests.yml`). Unit-тесты работают с in-memory реализациями репозиториев и не требуют запущенной базы данных.
+```sh
+dotnet test BeautySalon.slnx --configuration Release
+```
+
+Тесты запускаются в GitHub Actions при каждом push и pull request (`.github/workflows/tests.yml`). Unit-тесты работают с in-memory реализациями репозиториев и не требуют запущенной базы данных. Интеграционный тест через Aspire поднимает отдельные PostgreSQL и Kafka, отправляет повреждённое и корректное сообщения, проверяет сохранение корректной записи через API и удаляет её после проверки. Для него нужен Docker.
