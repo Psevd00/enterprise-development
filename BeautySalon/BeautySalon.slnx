@@ -13,5 +13,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BeautySalon.Tests/BeautySalon.Tests.csproj" />
+    <Project Path="tests/BeautySalon.IntegrationTests/BeautySalon.IntegrationTests.csproj" />
   </Folder>
 </Solution>

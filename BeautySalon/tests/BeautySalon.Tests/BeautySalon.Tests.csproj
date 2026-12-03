@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\BeautySalon.Contracts\BeautySalon.Contracts.csproj" />
     <ProjectReference Include="..\..\src\BeautySalon.Application\BeautySalon.Application.csproj" />
     <ProjectReference Include="..\..\src\BeautySalon.Infrastructure.InMemory\BeautySalon.Infrastructure.InMemory.csproj" />
+    <ProjectReference Include="..\..\src\BeautySalon.Generator\BeautySalon.Generator.csproj" />
   </ItemGroup>
 
 </Project>

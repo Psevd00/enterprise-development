@@ -24,6 +24,9 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore
 
+      - name: Setup Aspire
+        run: dnx --yes aspire.cli@13.6.5 -- --nologo setup
+
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
