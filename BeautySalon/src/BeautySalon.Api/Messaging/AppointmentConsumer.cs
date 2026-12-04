@@ -61,7 +61,7 @@ public sealed class AppointmentConsumer(
             SocketKeepaliveEnable = true
         };
 
-        using var consumer = new ConsumerBuilder<Null, string>(config)
+        using var consumer = new ConsumerBuilder<string, string>(config)
             .SetErrorHandler((_, error) =>
                 logger.LogWarning("Ошибка Kafka у консьюмера: {Reason}", error.Reason))
             .Build();
@@ -95,8 +95,8 @@ public sealed class AppointmentConsumer(
     }
 
     private async Task ProcessAsync(
-        IConsumer<Null, string> consumer,
-        ConsumeResult<Null, string> result,
+        IConsumer<string, string> consumer,
+        ConsumeResult<string, string> result,
         KafkaConsumerOptions settings,
         CancellationToken stoppingToken)
     {

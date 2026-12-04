@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BeautySalon.Contracts.Dto;
 using BeautySalon.Contracts.Messaging;
 using Confluent.Kafka;
@@ -11,6 +12,11 @@ namespace BeautySalon.IntegrationTests;
 /// </summary>
 public sealed class KafkaAppointmentTests(SalonAppFixture fixture) : IClassFixture<SalonAppFixture>
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     /// <summary>
     /// Консьюмер пропускает повреждённое сообщение и сохраняет следующую корректную запись в PostgreSQL.
     /// </summary>
@@ -47,6 +53,7 @@ public sealed class KafkaAppointmentTests(SalonAppFixture fixture) : IClassFixtu
         {
             var appointments = await fixture.Client.GetFromJsonAsync<List<AppointmentDto>>(
                 "/appointments",
+                JsonOptions,
                 cancellationToken) ?? [];
             created = appointments.SingleOrDefault(a =>
                 a.Client.Id == appointment.ClientId
