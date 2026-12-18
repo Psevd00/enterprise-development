@@ -11,6 +11,32 @@ internal class AppointmentRepository(SalonDbContext db)
     : PostgreSqlRepository<Appointment>(db), IAppointmentRepository
 {
     /// <inheritdoc />
+    public override async Task<Appointment> AddAsync(
+        Appointment entity,
+        CancellationToken cancellationToken = default)
+    {
+        var clientId = entity.Client.Id;
+        var masterId = entity.Master.Id;
+        var serviceId = entity.Service.Id;
+
+        // Не присоединяем граф связанных сущностей: при TPC это может привести
+        // к конфликту отслеживания Client и Master с одинаковыми идентификаторами.
+        entity.Client = null!;
+        entity.Master = null!;
+        entity.Service = null!;
+        Database.Entry(entity).Property("client_id").CurrentValue = clientId;
+        Database.Entry(entity).Property("master_id").CurrentValue = masterId;
+        Database.Entry(entity).Property("service_id").CurrentValue = serviceId;
+
+        Entities.Add(entity);
+        await Database.SaveChangesAsync(cancellationToken);
+        Database.Entry(entity).State = EntityState.Detached;
+
+        return await GetByIdAsync(entity.Id, cancellationToken)
+            ?? throw new InvalidOperationException($"Не удалось прочитать созданную запись {entity.Id}.");
+    }
+
+    /// <inheritdoc />
     public Task<bool> HasAppointmentsForClientAsync(int clientId, CancellationToken cancellationToken = default) =>
         Entities.AnyAsync(a => a.Client.Id == clientId, cancellationToken);
 

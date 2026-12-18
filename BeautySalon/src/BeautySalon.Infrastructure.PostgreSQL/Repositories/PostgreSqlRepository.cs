@@ -36,7 +36,7 @@ internal abstract class PostgreSqlRepository<TEntity>(SalonDbContext db) : IRepo
     }
 
     /// <inheritdoc />
-    public async Task<TEntity> AddAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<TEntity> AddAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         Entities.Add(entity);
 
